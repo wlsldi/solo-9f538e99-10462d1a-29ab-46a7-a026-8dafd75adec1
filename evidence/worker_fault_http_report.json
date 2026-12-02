@@ -1,0 +1,87 @@
+{
+  "base_url": "http://127.0.0.1:8014",
+  "mode": "spawn",
+  "fault_env": {
+    "BENCH_FAULT_CPU_INDEX": "last",
+    "BENCH_FAULT_MODE": "early_exit",
+    "BENCH_FAULT_DELAY_SECONDS": "0.3",
+    "BENCH_FAULT_EXIT_CODE": "7"
+  },
+  "duration": 4.0,
+  "cores": 2,
+  "elapsed_seconds": 1.5939421653747559,
+  "passed": 14,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "拓扑至少有 1 个可分配整核",
+      "ok": true,
+      "detail": "E=6"
+    },
+    {
+      "name": "提交多 CPU 故障作业返回 201",
+      "ok": true,
+      "detail": "status=201 body={'id': 'c4919c976a22', 'name': 'fault-worker-interruption', 'duration_seconds': 4.0, 'physical_cores': 2, 'state': 'queued', 'cancel_requested': False, 'numa_node': None, 'allocated_cores': [], 'bound"
+    },
+    {
+      "name": "单个逻辑 CPU worker 中断后作业终态为 failed",
+      "ok": true,
+      "detail": "state=failed reason=多 CPU 跑分结果判定未通过：任一分配的逻辑 CPU 未完整交回运算数或其 worker 未正常退出，本作业判定失败、总成绩留空。明细 —— 逻辑 CPU 3 的 worker 故障[worker_exited_without_result]（worker exitcode=7）: worker 提前异常退出（退出码 7），未交回本次运算数；监督器已在故障发现后立即终止本作业其余 worker（逻辑 CPU 0, 1, 2）并回收全组进程；未交回运算数的逻辑 CPU: 0, 1, 2, 3；基准入口进程退出码 1；stderr 摘要: bench-cpu-3: [fault-injection] BENCH_FAULT_MODE=early_exit: 提前退出 exit=7\nbench_worker: multi-CPU adjudication failed: CPU 3(worker_exited_without_result): worker 提前异常退出（退出码 7），未交回本次运算数\nbench_worker: supervisor stopped sibling workers on CPUs 0,1,2"
+    },
+    {
+      "name": "成绩字段全部留空（ops/total/elapsed 均为 null）",
+      "ok": true,
+      "detail": "ops=None total=None elapsed=None"
+    },
+    {
+      "name": "failure_reason 标出故障逻辑 CPU 与原因",
+      "ok": true,
+      "detail": "expected_cpu=3 reason=多 CPU 跑分结果判定未通过：任一分配的逻辑 CPU 未完整交回运算数或其 worker 未正常退出，本作业判定失败、总成绩留空。明细 —— 逻辑 CPU 3 的 worker 故障[worker_exited_without_result]（worker exitcode=7）: worker 提前异常退出（退出码 7），未交回本次运算数；监督器已在故障发现后立即终止本作业其余 worker（逻辑 CPU 0, 1, 2）并回收全组进程；未交回运算数的逻辑 CPU: 0, 1, 2, 3；基准入口进程退出码 1；stderr 摘要: bench-cpu-3: [fault-injection] BENCH_FAULT_MODE=early_exit: 提前退出 exit=7\nbench_worker: multi-CPU adjudication failed: CPU 3(worke"
+    },
+    {
+      "name": "事件链包含 worker_adjudication_failed 结构化明细",
+      "ok": true,
+      "detail": "{\"failure\": {\"benchmark\": \"cpu-mixed-xorshift-fp-v1\", \"status\": \"failed\", \"duration_requested_seconds\": 4.0, \"wall_elapsed_seconds\": 0.304192, \"logical_cpus\": [0, 1, 2, 3], \"failures\": [{\"cpu\": 3, \"kind\": \"worker_exited_without_result\", \"reason\": \"worker 提前异常退出（退出码 7），未交回本次运算数\", \"exitcode\": 7}], \"stopped_workers\": [{\"cpu\": 0, \"exitcode\": -15, \"reason\": \"因本作业其他逻辑 CPU worker 故障，被监督器提前终止\"}, {\"cpu\": 1, \"exitcode\": -15, \"reason\": \"因本作业其他逻辑 CPU worker 故障，被监督器提前终止\"}, {\"cpu\": 2, \"exitcode\": -15, \"reason\": \"因本作业其他逻辑 CPU worker 故障，被监督器提前终止\"}], \"received_cpus\": [], \"missing_cpus\": [0, 1, 2, 3]}, \"returnc"
+    },
+    {
+      "name": "事件顺序 child_reaped < process_group_reaped < cores_released",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'worker_adjudication_failed', 'terminal', 'child_reaped', 'process_group_reaped', 'cores_released']"
+    },
+    {
+      "name": "故障被及时发现并停止剩余 worker（0.40s < 3.0s，远短于 duration=4.0s）",
+      "ok": true,
+      "detail": "poll_elapsed=0.40s states=['starting', 'running', 'running', 'running', 'running', 'running', 'running', 'failed']..."
+    },
+    {
+      "name": "故障作业回收后空闲整核恢复到 E（整核已归还）",
+      "ok": true,
+      "detail": "free_before=6 free_after=6 E=6"
+    },
+    {
+      "name": "系统中无残留 app.bench_worker / per-CPU 进程",
+      "ok": true,
+      "detail": "leftovers=[]"
+    },
+    {
+      "name": "故障后新作业仍可提交 201",
+      "ok": true,
+      "detail": "status=201 body={'id': 'b90ff178f4e2', 'name': 'dispatch-after-fault-probe', 'duration_seconds': 1.0, 'physical_cores': 1, 'state': 'queued', 'cancel_requested': False, 'numa_n"
+    },
+    {
+      "name": "故障归还核后调度器照常派发后续作业（分配整核/进入运行）",
+      "ok": true,
+      "detail": "states=['starting', 'running', 'running', 'running', 'running', 'running', 'running', 'failed'] events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'worker_adjudication_failed', 'terminal', 'child_reaped', 'process_group_reaped', 'cores_released']"
+    },
+    {
+      "name": "后续作业同样走完 回收->释放 流程",
+      "ok": true,
+      "detail": "state=failed events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'worker_adjudication_failed', 'terminal', 'child_reaped', 'process_group_reaped', 'cores_released']"
+    },
+    {
+      "name": "探针结束后空闲整核仍为 E",
+      "ok": true,
+      "detail": "free_final=6 E=6"
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+test_faulty_multicpu_job_fails_naming_cpu_then_healthy_job_runs (test_fault_adjudication.FaultAdjudicationManagerTests.test_faulty_multicpu_job_fails_naming_cpu_then_healthy_job_runs) ... ok
+test_cancel_immediately_after_dispatch_releases_after_reap (test_scheduler_rules.SchedulerRulesTests.test_cancel_immediately_after_dispatch_releases_after_reap) ... ok
+test_cancel_while_running_settles_after_reap_and_release (test_scheduler_rules.SchedulerRulesTests.test_cancel_while_running_settles_after_reap_and_release)
+Regression: cancel winning the exit-vs-cancel wait while the child ... ok
+test_gate_checkpoint_observes_preset_cancel (test_scheduler_rules.SchedulerRulesTests.test_gate_checkpoint_observes_preset_cancel) ... ok
+test_oversize_request_is_rejected_at_scan (test_scheduler_rules.SchedulerRulesTests.test_oversize_request_is_rejected_at_scan) ... ok
+test_queued_cancel_settles_and_never_dispatches (test_scheduler_rules.SchedulerRulesTests.test_queued_cancel_settles_and_never_dispatches) ... ok
+test_ranges_and_lists (test_topology.ParseCpuListTests.test_ranges_and_lists) ... ok
+test_allocate_returns_none_when_only_busy (test_topology.TopologyDiscoveryTests.test_allocate_returns_none_when_only_busy) ... ok
+test_best_fit_picks_node_with_least_spare (test_topology.TopologyDiscoveryTests.test_best_fit_picks_node_with_least_spare) ... ok
+test_full_affinity_makes_all_six_whole_cores_eligible (test_topology.TopologyDiscoveryTests.test_full_affinity_makes_all_six_whole_cores_eligible) ... ok
+test_mask_covers_two_complete_cores (test_topology.TopologyDiscoveryTests.test_mask_covers_two_complete_cores) ... ok
+test_multi_numa_capacity_is_per_node (test_topology.TopologyDiscoveryTests.test_multi_numa_capacity_is_per_node) ... ok
+test_partial_sibling_mask_makes_no_whole_core_eligible (test_topology.TopologyDiscoveryTests.test_partial_sibling_mask_makes_no_whole_core_eligible) ... ok
+test_exact_cpu_target (test_worker_adjudication.FaultSpecResolutionTests.test_exact_cpu_target) ... ok
+test_index_and_cpu_out_of_range_raise (test_worker_adjudication.FaultSpecResolutionTests.test_index_and_cpu_out_of_range_raise) ... ok
+test_index_last_targets_final_cpu (test_worker_adjudication.FaultSpecResolutionTests.test_index_last_targets_final_cpu) ... ok
+test_no_env_means_no_fault (test_worker_adjudication.FaultSpecResolutionTests.test_no_env_means_no_fault) ... ok
+test_all_cpus_return_and_exit_zero_then_full_aggregate (test_worker_adjudication.HealthyMultiCpuTests.test_all_cpus_return_and_exit_zero_then_full_aggregate) ... ok
+test_crash_with_uncaught_exception_is_abnormal_exit (test_worker_adjudication.SingleWorkerFaultTests.test_crash_with_uncaught_exception_is_abnormal_exit) ... ok
+test_early_exit_on_last_started_cpu_is_fast_and_stops_siblings (test_worker_adjudication.SingleWorkerFaultTests.test_early_exit_on_last_started_cpu_is_fast_and_stops_siblings) ... ok
+test_error_payload_marks_cpu_and_reason (test_worker_adjudication.SingleWorkerFaultTests.test_error_payload_marks_cpu_and_reason) ... ok
+test_external_sigkill_of_one_cpu_worker_reproduces_reported_incident (test_worker_adjudication.SingleWorkerFaultTests.test_external_sigkill_of_one_cpu_worker_reproduces_reported_incident)
+The original bug: kill one pinned CPU worker mid-run externally. ... ok
+test_normal_exit_without_result_is_failure (test_worker_adjudication.SingleWorkerFaultTests.test_normal_exit_without_result_is_failure) ... ok
+
+----------------------------------------------------------------------
+Ran 23 tests in 4.703s
+
+OK
+
+  [fault] cpu=3 kind=worker_exited_without_result elapsed=0.30s rc=1 stopped=[0, 1, 2]
+  [fault] reason: worker 提前异常退出（退出码 7），未交回本次运算数
+
+  [fault] cpu=1 kind=worker_error elapsed=0.17s rc=1 stopped=[0, 2]
+  [fault] reason: worker 报错: [fault-injection] CPU 1 计算过程报错（BENCH_FAULT_MODE=error，模拟 worker 主动上报错误）
+
+  [external-kill] killed pid=1003 at t=0.31s job failed at t=0.33s
+
+  [fault] cpu=2 kind=worker_no_result elapsed=0.17s rc=1 stopped=[0, 1, 3]
+  [fault] reason: worker 正常退出，但退出时没有交回本次运算数

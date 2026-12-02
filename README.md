@@ -17,10 +17,13 @@
 | 同核在线逻辑 CPU 必须全在服务进程亲和掩码内，凑不齐整核拒绝派工 | `discover_topology` 资格判定 + `capacity_exists` | `taskset` 0-3 与分裂掩码两组实测 |
 | 绑核成功才开跑 | `app/manager.py`：父进程 `sched_setaffinity(pid)` 并回读校验，子进程阻塞在 stdin 闸门，校验+取消检查后才写 `GO` | 事件链 `affinity_bound → start_gate_opened`；竞态测试 3/3 开闸前取消 |
 | 启动中可取消；取消受理后即使绑核就绪也不再派发 | 取消标志/事件 + 开闸前检查点与可配置启动延迟 | 75/75 e2e，3/3 `cancel_before_gate` |
+| **多 CPU 作业全有或全无判定**：每个逻辑 CPU 都交回运算数且 worker 均正常退出才公布总成绩；任一 worker 异常退出/报错/未交数即失败，原因标出故障 CPU，成绩留空 | `app/bench_worker.py` 并发监督 + `BENCH_FAILURE_JSON` 裁决；`app/manager.py` 失败解析/原因/完整性校验，成绩字段不落地 | 23/23 单测（含 4 类故障 + 外部 SIGKILL 复刻）；HTTP 故障复测 14/14，0.40 s 判 failed 且成绩 null；正常 4-CPU 聚合 50641 核对一致（§7.8） |
+| **后启动 worker 先故障也要及时发现并停止本作业剩余 worker，不等跑完** | 监督循环 ≤0.1 s 轮询 `exitcode` + 管道 `wait`；故障即对存活兄弟 SIGTERM→SIGKILL 并回收 | 注入 last-CPU 0.3 s 早退：直接协议 0.17–0.33 s、HTTP 0.40 s 终态（duration 3–4 s），兄弟 exitcode=-15、无残留 |
+| **全组进程退出回收后才归还整核，其他有空核作业照常派发** | `_reap_and_release` 新增 `_await_process_group_quiesced`（/proc 组扫描 + 升级 SIGKILL），`process_group_reaped` 事件后才 `allocator.release` + 唤醒调度 | 事件序 `child_reaped < process_group_reaped < cores_released`；故障后空闲核恢复 6；manager 回归测试中故障作业后的健康作业 succeeded；e2e 探针照常派发 |
 | 取消/绑核失败后等子进程退出并回收才腾核 | `_reap_and_release`：SIGTERM→SIGKILL 进程组 → `proc.wait()` 回收 → `allocator.release` | 事件时间戳 `child_reaped ≤ cores_released` |
 | 有足够空核的其他作业照常启动 | 调度扫描队列时派发所有当前可容纳的作业，队头不阻塞；释放即唤醒 | 超售排队用例 Q2 采样到 `queued` 后启动 |
-| Docker Compose 启动，从 /docs 试跑 | `Dockerfile` + `docker-compose.yml`；`/docs` 与 Swagger 资源已 vendored，离线可用 | YAML/路由/原生等价运行验证（本沙箱无 Docker，见 §8） |
-| 交付前核对、自测并发分核与启动中取消、写明结果与未完成项 | `scripts/selftest.py`、`tests/`、`evidence/`、本文件 §7 | 单测 12/12；e2e 75/75 + 62/62 + 48/48 + 掩码边界 |
+| Docker Compose 启动，从 /docs 试跑 | `Dockerfile` + `docker-compose.yml`；`/docs` 与 Swagger 资源已 vendored，离线可用；单 worker 中断复测用 `docker-compose.faultcheck.yml` 覆盖 | YAML/路由/原生等价运行验证（本沙箱无 Docker，见 §8 与 `evidence/worker_adjudication_fix_report.md`） |
+| 交付前核对、自测并发分核与启动中取消、写明结果与未完成项 | `scripts/selftest.py`、`scripts/selftest_worker_fault.py`、`tests/`、`evidence/`、本文件 §7 与 `evidence/worker_adjudication_fix_report.md` | 单测 23/23；e2e 75/75（250 ms 延迟）+ 65/65（默认时序）；故障 HTTP 14/14；历史 62/62 + 48/48 + 掩码边界 |
 
 ---
 
@@ -162,8 +165,17 @@ accepted → cores_allocated → child_spawning → child_spawned → affinity_b
 4. 服务在开闸前再次检查取消标志（并支持 `JOB_STARTUP_GATE_DELAY_MS`
    制造宽窗口用于确定性竞态自测）；未取消才写入 `GO\n`。
 5. 子进程收到 `GO` 后，为每个逻辑 CPU fork 一个 pinned 到该 CPU 的
-   基准 worker（`app/benchmark.py`），跑满指定墙钟时长，聚合
-   `BENCH_RESULT_JSON` 结果行到 stdout。
+   基准 worker（`app/benchmark.py`），跑满指定墙钟时长。`bench_worker`
+   **并发监督全部 CPU worker**（管道可读 + `exitcode` 轮询，≤0.1 s 节拍），
+   执行**全有或全无的结果判定**：只有每个分配的逻辑 CPU 都交回本次运算数、
+   且对应 worker 退出码为 0，才打印 `BENCH_RESULT_JSON` 聚合行（含每 CPU
+   的 ops/exitcode）并以 0 退出；任一 worker 异常退出、上报错误或退出时没
+   交回结果，立即 SIGTERM/SIGKILL 本作业其余 worker、回收全组，打印
+   `BENCH_FAILURE_JSON`（标出故障 CPU、kind、原因、exitcode、被连带停止的
+   CPU）并以退出码 1 结束。服务端解析该结构后把作业置 `failed`，
+   `failure_reason` 写明故障 CPU 与原因，ops/total/elapsed 保持 `null`；
+   另对成功结果做每 CPU 完整性校验作为防御。回收侧等待整个进程组静止
+   （`process_group_reaped` 事件）后才释放整核。
 
 ### 4.4 取消与回收顺序
 
@@ -244,6 +256,9 @@ cancelled         failed / cancelled  cancelled
 | `JOB_MAX_RECORDS` | 1000 | 内存作业记录上限（超限提交 → 429） |
 | `JOB_STARTUP_GATE_DELAY_MS` | 0 | 绑核后、开闸前的延迟（自测竞态用；生产保持 0） |
 | `JOB_CANCEL_GRACE_SECONDS` | 5 | SIGTERM 后等待回收的宽限，超时 SIGKILL |
+| `BENCH_FAULT_CPU` / `BENCH_FAULT_CPU_INDEX` | 未设置 | **仅故障复测钩子**：指定要制造故障的逻辑 CPU 号 / 排序下标（`last`=最后启动的 CPU）；不设置则完全不生效 |
+| `BENCH_FAULT_MODE` | `early_exit` | 故障类型：`early_exit`（提前退出，默认 exit 7）/ `no_result`（退出不交数）/ `error`（上报错误）/ `crash`（未捕获异常） |
+| `BENCH_FAULT_DELAY_SECONDS` / `BENCH_FAULT_EXIT_CODE` | 0 / 7 | 故障前延迟与 `early_exit` 退出码；配套 `docker-compose.faultcheck.yml` 与 `scripts/selftest_worker_fault.py` 使用 |
 
 ---
 
@@ -350,16 +365,59 @@ bash scripts/run_native_selftest.sh
   `Dockerfile` 基于 `python:3.11-slim-bookworm`，先装依赖再拷 `app/`
   （含 vendored 静态资源），CMD 与本机验证所用 uvicorn 命令一致。
 
+### 7.8 多 CPU 结果判定缺陷修复与复测（2026-12-02 第二轮）
+
+**缺陷**：一个逻辑 CPU 的 worker 提前退出时，旧 `bench_worker` 只把该 CPU
+记入 `warnings`，仍以 rc=0 打印其余 CPU 的聚合结果（`cpu_count_used` 少于
+分配数），API 据此把部分计数当成整份跑分 `succeeded`；且按 CPU 顺序阻塞读
+管道，后启动的 worker 先故障时要等其余 CPU 跑满时长才发现，也不停止兄弟
+worker。修改前复现（SIGKILL CPU3，duration=3）：t=0.37 s 杀进程，外层
+t=3.08 s 才 rc=0 输出 `cpu_count_used=3, total_operations=89976`
+（`evidence/worker_fix_before_bug_repro.log`）。
+
+**修复**：
+
+- `app/bench_worker.py` 重写为并发监督 + 全有或全无裁决：每个 CPU 一个槽位，
+  0.1 s 节拍并发轮询管道与 `exitcode`；任一 worker 异常退出 / 报错 / 退出未
+  交数即立即终止并回收全部兄弟 worker，输出 `BENCH_FAILURE_JSON`（故障 CPU、
+  kind、原因、exitcode、连带停止 CPU、缺失 CPU）并以 rc=1 退出；只有全部 CPU
+  交回结果且 exitcode=0 才发布 `BENCH_RESULT_JSON`（含每 CPU exitcode）。
+- `app/manager.py` 解析结构化失败并生成标出故障 CPU/原因的 `failure_reason`，
+  成绩字段保持 `null`；新增成功结果的每 CPU 完整性校验（防御旧/异版本 worker）；
+  回收时新增进程组静止确认（`process_group_reaped`），全组退出回收后才释放整核。
+- 新增测试 11 个（套件 12 → **23 个全过**）：`tests/test_worker_adjudication.py`
+  覆盖健康聚合与四种故障类 + 外部 SIGKILL 复刻；`tests/test_fault_adjudication.py`
+  覆盖 manager 全链路“故障作业 failed 留空 → 回收释核 → 后续健康作业成功”。
+- 新增 HTTP 故障复测脚本 `scripts/selftest_worker_fault.py` 与仅复测用
+  Compose 覆盖 `docker-compose.faultcheck.yml`（8013 端口、注入 last CPU 早退）。
+
+**实测（最终代码，日志/报告均在 `evidence/`）**：
+
+| 复测 | 结果 |
+|---|---|
+| 全量单测 `python -m unittest discover -s tests` | **23/23 OK**（`unit_tests_after_worker_fix.log`） |
+| 一键原生 e2e（:8010，250 ms 闸门延迟，3 轮取消） | **75/75 PASS，0 FAIL**，10.6 s（`selftest_e2e_after_fix_port8010.log` / `selftest_after_worker_fix_delay250_report.json`） |
+| 默认时序 e2e（:8000，生产配置，2 轮取消） | **65/65 PASS**，8.1 s（`selftest_e2e_after_worker_fix_default_port8000.log` / `selftest_after_worker_fix_default_port8000_report.json`） |
+| 单 worker 中断 HTTP 复测（2 核→CPU[0,1,2,3]，last CPU 0.3 s 早退，duration=4） | **14/14 PASS**；故障作业 **0.40 s** 判 `failed`，成绩三字段 `null`，原因含“逻辑 CPU 3 … exitcode=7 … 未交回本次运算数”，兄弟 0/1/2 被 SIGTERM（-15），空闲核 6→6，无残留，探针作业照常派发（`worker_fault_e2e_final.log` / `worker_fault_http_report.json`） |
+| `/docs` 同源流程正常多 CPU 跑分（:8000，2 核 2 s） | 作业 `083697eb6f14` `succeeded`，4 CPU 计数 12892/12471/12524/12754 合计 **50641** 与 `total_operations` 一致，全部 exitcode=0，ops/s=25300.041；事件含 `worker_result_adjudicated`（`all_workers_exited_zero=true`）与 `process_group_reaped`（`worker_fix_docs_curl_transcript.txt`） |
+| 外部 SIGKILL 回归（协议级单测） | kill 后 0.32 s 失败，FAILURE 行 CPU 3 `exitcode=-9`/SIGKILL，无 RESULT 行、无残留 |
+
+完整修复说明、复现命令与待补事项见
+[`evidence/worker_adjudication_fix_report.md`](evidence/worker_adjudication_fix_report.md)。
+
 ---
 
 ## 8. 未完成项 / 限制
 
 1. **本构建沙箱没有 Docker / Compose / 容器 socket，也无 sudo**
    （`command -v docker docker-compose podman …` 均无），
-   因此**未能在本机实际执行 `docker compose up --build`**。
+   因此**未能在本机实际执行 `docker compose up --build`**（两轮交付均如此）。
    已用同一 Python 3.11、锁定依赖、同一条 uvicorn 启动命令做完整原生验证
-   （全部 e2e + 单测通过），并逐项核对了 Dockerfile/compose 配置。
-   在装有 Docker Compose 的压测机上按 §2 执行即可；
+   （23 个单测 + 75/75 与 65/65 两轮 e2e + 14/14 单 worker 中断 HTTP 复测），
+   并逐项核对了 Dockerfile/compose 配置；本轮另提供
+   `docker-compose.faultcheck.yml` 复测覆盖（`-f docker-compose.yml -f
+   docker-compose.faultcheck.yml up`）。在装有 Docker Compose 的压测机上按
+   §2 与 `evidence/worker_adjudication_fix_report.md` §5 执行即可；
    若该机构建时无公网，需为 pip 配置内网镜像或预置基础镜像/依赖缓存
    （运行期仅依赖 fastapi、uvicorn、pydantic 三个包）。
 2. 作业与事件仅存内存，服务重启后历史清空（定位为压测调度器；
@@ -383,6 +441,7 @@ bash scripts/run_native_selftest.sh
 /workspace
 ├── Dockerfile                 # python:3.11-slim + 锁定依赖 + app 包
 ├── docker-compose.yml          # 一键启动（端口 8000、healthcheck、init）
+├── docker-compose.faultcheck.yml # 仅复测用覆盖：注入单 CPU worker 早退（宿主 8013）
 ├── requirements.txt           # fastapi / uvicorn[standard] / pydantic 锁定版本
 ├── .dockerignore
 ├── .gitignore
@@ -393,18 +452,21 @@ bash scripts/run_native_selftest.sh
 │   ├── config.py              # 环境变量配置
 │   ├── models.py              # Pydantic 请求/响应模型（含字段别名）
 │   ├── topology.py            # sysfs 拓扑发现、整核资格、CoreAllocator/Lease
-│   ├── manager.py             # 作业状态机、调度扫描、启动闸门、取消/回收/腾核
+│   ├── manager.py             # 作业状态机、调度扫描、结果判定、启动闸门、取消/回收/腾核
 │   ├── benchmark.py           # 内置混合 CPU  workload（每逻辑 CPU 进程）
-│   ├── bench_worker.py        # 基准子进程入口（GO 闸门 + 聚合结果）
+│   ├── bench_worker.py        # 基准子进程入口（GO 闸门 + 并发监督 + 全有或全无裁决 + 故障钩子）
 │   └── static/swagger/        # vendored Swagger UI 5.20.1（离线 /docs）
 ├── scripts/
 │   ├── selftest.py            # stdlib 端到端自测（并发分核/排队/拒绝/取消竞态）
+│   ├── selftest_worker_fault.py # 多 CPU 单 worker 中断 HTTP 复测（可自拉故障服务器）
 │   └── run_native_selftest.sh # 无 Docker 时的一键原生验证
 ├── tests/
 │   ├── fake_sysfs.py          # 合成 sysfs 树构造器
 │   ├── test_topology.py       # 解析/资格/多 NUMA/分配器单测
-│   └── test_scheduler_rules.py# 队列取消、超额拒绝、开闸前/运行中取消回归
-└── evidence/                   # 实测日志、JSON 报告、API 演示实录
+│   ├── test_scheduler_rules.py# 队列取消、超额拒绝、开闸前/运行中取消回归
+│   ├── test_worker_adjudication.py # 每-CPU 结果裁决/四种故障类/外部 SIGKILL 复刻
+│   └── test_fault_adjudication.py # manager 故障失败→释核→后续健康作业恢复
+└── evidence/                   # 实测日志、JSON 报告、API 演示实录、修复报告
 ```
 
 ## 10. 原生开发运行（无 Docker 时）

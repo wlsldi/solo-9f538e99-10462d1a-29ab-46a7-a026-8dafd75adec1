@@ -409,13 +409,31 @@ class JobManager:
             # then settles job.state = cancelled.
             return
 
-        stdout_text, stderr_text = await self._drain_outputs(stdout_task, stderr_task)
-
         if job.cancel_requested:
             # Cancel raced with natural exit; the accepted cancel wins the
             # terminal state, which the finally settles after reaping.
             job.failure_reason = job.failure_reason or "作业结束时刻取消已受理"
             job.add_event("cancel_after_exit_race", {"returncode": proc.returncode})
+            return
+
+        stdout_text, stderr_text = await self._drain_outputs(stdout_task, stderr_task)
+
+        # The benchmark supervisor reports a structured adjudication failure
+        # when ANY assigned logical-CPU worker failed / errored / returned no
+        # count.  This takes precedence over the bare return-code path so the
+        # API can name the faulty CPU(s) and the reason; the score stays null.
+        worker_failure = self._parse_worker_failure_line(stdout_text)
+        if worker_failure is not None:
+            reason = self._failure_reason_from_worker_failure(
+                worker_failure, proc.returncode, stderr_text)
+            job.state = "failed"
+            job.failure_reason = reason
+            job.finished_at = _now_iso()
+            job.add_event(
+                "worker_adjudication_failed",
+                {"failure": worker_failure, "returncode": proc.returncode},
+            )
+            job.add_event("terminal", {"state": "failed", "reason": reason})
             return
 
         rc = proc.returncode
@@ -440,6 +458,27 @@ class JobManager:
             job.add_event("terminal", {"state": "failed", "reason": reason})
             return
 
+        # Defense-in-depth: a success result is accepted ONLY when every CPU
+        # this job was bound to has a count from a normally-exited worker.
+        # The fixed bench_worker already enforces this all-or-nothing rule;
+        # this check keeps the API from ever publishing a partial aggregate
+        # if a future worker variant / older child violates the protocol.
+        completeness_problems = self._result_completeness_problems(result, cpus)
+        if completeness_problems:
+            reason = (
+                "多 CPU 跑分结果完整性判定失败，总成绩留空："
+                + "；".join(completeness_problems)
+            )
+            job.state = "failed"
+            job.failure_reason = reason
+            job.finished_at = _now_iso()
+            job.add_event(
+                "worker_result_incomplete",
+                {"problems": completeness_problems, "result": result},
+            )
+            job.add_event("terminal", {"state": "failed", "reason": reason})
+            return
+
         job.result = result
         job.total_operations = int(result.get("total_operations") or 0)
         job.ops_per_second = float(result.get("ops_per_second") or 0.0)
@@ -447,6 +486,29 @@ class JobManager:
         warnings = result.get("warnings") or []
         if warnings:
             job.add_event("benchmark_warnings", {"warnings": warnings})
+        per_cpu = result.get("per_cpu") or []
+        job.add_event(
+            "worker_result_adjudicated",
+            {
+                "expected_cpus": cpus,
+                "received_cpus": sorted(
+                    int(item["cpu"]) for item in per_cpu
+                    if isinstance(item, dict) and item.get("cpu") is not None
+                ),
+                "per_cpu": [
+                    {
+                        "cpu": item.get("cpu"),
+                        "operations": item.get("operations"),
+                        "exitcode": item.get("exitcode"),
+                    }
+                    for item in per_cpu if isinstance(item, dict)
+                ],
+                "all_workers_exited_zero": all(
+                    item.get("exitcode") in (None, 0)
+                    for item in per_cpu if isinstance(item, dict)
+                ),
+            },
+        )
         job.state = "succeeded"
         job.finished_at = _now_iso()
         job.add_event(
@@ -457,6 +519,7 @@ class JobManager:
                 "total_operations": job.total_operations,
                 "elapsed_seconds": job.elapsed_seconds,
                 "logical_cpus": result.get("logical_cpus"),
+                "cpu_count_used": result.get("cpu_count_used"),
             },
         )
         job.add_event("terminal", {"state": "succeeded"})
@@ -516,6 +579,80 @@ class JobManager:
             stderr_b.decode("utf-8", errors="replace") if stderr_b else "",
         )
 
+    async def _await_process_group_quiesced(
+        self, job: Job, proc: asyncio.subprocess.Process
+    ) -> None:
+        """Wait until the benchmark's whole process group is gone.
+
+        The group leader is the ``bench_worker`` child; its per-logical-CPU
+        workers are in the same group (``start_new_session=True``).  Zombies
+        (already exited, awaiting reaping) hold no CPU and are treated as
+        quiesced; a still-running member after the short wait gets SIGKILLed
+        group-wide.  This runs BEFORE the core lease is released.
+        """
+        pgid = proc.pid
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 2.0
+        escalated = False
+        while True:
+            members, live_members = self._process_group_state(pgid)
+            if not members or not live_members:
+                break
+            if loop.time() >= deadline:
+                logger.error(
+                    "job %s process group pgid=%s still has live members after "
+                    "quiesce wait; escalating SIGKILL", job.id, pgid,
+                )
+                job.add_event("process_group_kill_escalation", {"pgid": pgid})
+                self._signal_group(proc, signal.SIGKILL)
+                escalated = True
+                await asyncio.sleep(0.5)
+                break
+            await asyncio.sleep(0.05)
+        _members, live_after = self._process_group_state(pgid)
+        job.add_event(
+            "process_group_reaped",
+            {"pgid": pgid, "escalated_sigkill": escalated,
+             "live_members_remaining": live_after},
+        )
+
+    @staticmethod
+    def _process_group_state(pgid: int) -> tuple[bool, bool]:
+        """Scan /proc for the group.
+
+        Returns ``(any_member, any_live_member)``; zombie processes count as
+        members but not live.  Falls back to ``killpg(0)`` when /proc is
+        unavailable.
+        """
+        any_member = False
+        any_live = False
+        try:
+            for proc_dir in Path("/proc").iterdir():
+                if not proc_dir.name.isdigit():
+                    continue
+                try:
+                    stat_text = (proc_dir / "stat").read_text()
+                    rest = stat_text[stat_text.rindex(")") + 2:]
+                    fields = rest.split()
+                    state = fields[0]
+                    pgrp = int(fields[2])
+                except (OSError, ValueError, IndexError):
+                    continue
+                if pgrp != pgid:
+                    continue
+                any_member = True
+                if state != "Z":
+                    any_live = True
+        except OSError:
+            try:
+                os.killpg(pgid, 0)
+            except ProcessLookupError:
+                return False, False
+            except OSError:
+                return True, True
+            return True, True
+        return any_member, any_live
+
     # ------------------------------------------------------------------ reap
     def _signal_group(self, proc: asyncio.subprocess.Process, sig: int) -> None:
         try:
@@ -554,6 +691,11 @@ class JobManager:
                 "child_reaped",
                 {"pid": proc.pid, "returncode": proc.returncode},
             )
+            # The per-CPU workers live in the same process group.  The fixed
+            # bench_worker stops and joins them before it exits on a fault,
+            # but wait explicitly for the whole group to quiesce before the
+            # cores are returned to the allocator.
+            await self._await_process_group_quiesced(job, proc)
 
         if job.lease is not None and not job.lease.released:
             cpus = job.lease.cpus
@@ -618,3 +760,109 @@ class JobManager:
                 if isinstance(data, dict):
                     return data
         return None
+
+    @staticmethod
+    def _parse_worker_failure_line(stdout_text: str) -> dict[str, Any] | None:
+        for line in stdout_text.splitlines():
+            line = line.strip()
+            if line.startswith("BENCH_FAILURE_JSON "):
+                payload = line[len("BENCH_FAILURE_JSON "):].strip()
+                try:
+                    data = json.loads(payload)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(data, dict) and isinstance(data.get("failures"), list):
+                    return data
+        return None
+
+    def _failure_reason_from_worker_failure(
+        self,
+        failure: dict[str, Any],
+        rc: int | None,
+        stderr_text: str,
+    ) -> str:
+        """Build the user-facing failure reason naming the faulty CPU(s)."""
+        parts: list[str] = []
+        for item in failure.get("failures") or []:
+            if not isinstance(item, dict):
+                continue
+            cpu = item.get("cpu")
+            kind = item.get("kind") or "worker_fault"
+            reason = item.get("reason") or kind
+            exitcode = item.get("exitcode")
+            code_hint = "" if exitcode is None else f"（worker exitcode={exitcode}）"
+            parts.append(f"逻辑 CPU {cpu} 的 worker 故障[{kind}]{code_hint}: {reason}")
+        stopped = failure.get("stopped_workers") or []
+        stopped_cpus = [
+            item.get("cpu") for item in stopped if isinstance(item, dict)
+        ]
+        if stopped_cpus:
+            parts.append(
+                "监督器已在故障发现后立即终止本作业其余 worker"
+                f"（逻辑 CPU {', '.join(str(c) for c in stopped_cpus)}）并回收全组进程"
+            )
+        missing = failure.get("missing_cpus") or []
+        if missing:
+            parts.append(f"未交回运算数的逻辑 CPU: {', '.join(map(str, missing))}")
+        if not parts:
+            parts.append("基准 worker 报告多 CPU 结果判定失败但未给出明细")
+        reason = "多 CPU 跑分结果判定未通过：任一分配的逻辑 CPU 未完整交回运算数或其 worker 未正常退出，" \
+                 "本作业判定失败、总成绩留空。明细 —— " + "；".join(parts)
+        if rc not in (None, 0):
+            reason += f"；基准入口进程退出码 {rc}"
+        tail = self._tail(stderr_text, 800)
+        if tail:
+            reason += f"；stderr 摘要: {tail}"
+        return reason
+
+    @staticmethod
+    def _result_completeness_problems(result: dict[str, Any],
+                                      expected_cpus: list[int]) -> list[str]:
+        """Return a list of protocol/completeness problems for a success line.
+
+        Empty list means every assigned CPU contributed a result from a
+        normally-exited worker and the aggregate may be published.
+        """
+        expected = sorted(int(c) for c in expected_cpus)
+        problems: list[str] = []
+
+        reported = result.get("logical_cpus")
+        if reported is not None and sorted(int(c) for c in reported) != expected:
+            problems.append(
+                f"结果行 logical_cpus={sorted(int(c) for c in reported)} "
+                f"与作业绑定 CPU {expected} 不一致"
+            )
+
+        per_cpu = result.get("per_cpu")
+        entries = [item for item in (per_cpu or []) if isinstance(item, dict)]
+        by_cpu: dict[int, dict[str, Any]] = {}
+        for item in entries:
+            try:
+                by_cpu[int(item["cpu"])] = item
+            except (KeyError, TypeError, ValueError):
+                problems.append(f"per_cpu 条目缺少合法 cpu 字段: {item!r}"[:200])
+
+        missing = [cpu for cpu in expected if cpu not in by_cpu]
+        if missing:
+            problems.append(f"以下分配的逻辑 CPU 未交回本次运算数: {missing}")
+        extra = [cpu for cpu in by_cpu if cpu not in expected]
+        if extra:
+            problems.append(f"结果中出现未分配的逻辑 CPU: {sorted(extra)}")
+
+        used = result.get("cpu_count_used")
+        if used is not None and int(used) != len(expected):
+            problems.append(
+                f"cpu_count_used={used} 与应到 worker 数 {len(expected)} 不一致"
+            )
+
+        bad_exit = [
+            item.get("cpu") for item in entries
+            if item.get("exitcode") is not None and int(item.get("exitcode")) != 0
+        ]
+        if bad_exit:
+            problems.append(f"以下 CPU 的 worker 未正常退出(exitcode!=0): {bad_exit}")
+
+        total = result.get("total_operations")
+        if total is not None and int(total) < 0:
+            problems.append(f"total_operations 为负数: {total}")
+        return problems

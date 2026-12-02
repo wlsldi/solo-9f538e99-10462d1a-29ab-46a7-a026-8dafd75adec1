@@ -1,0 +1,31 @@
+# Verification-only Compose override for the multi-CPU worker failure fix.
+#
+# The base docker-compose.yml starts the service in production configuration
+# (no fault injection).  This override adds the BENCH_FAULT_* hooks so that
+# EVERY job on the stacked server has its LAST-assigned logical-CPU worker
+# exit early (exit code 7 after 0.3 s).  Use it together with the base file
+# to reproduce the "one logical CPU worker exits early" incident over HTTP:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.faultcheck.yml up --build -d
+#   # open http://localhost:8013/docs and submit a 2-core job, or run:
+#   .venv/bin/python scripts/selftest_worker_fault.py \
+#       --base-url http://127.0.0.1:8013 \
+#       --report evidence/worker_fault_http_report_docker.json
+#   docker compose -f docker-compose.yml -f docker-compose.faultcheck.yml down
+#
+# Do NOT use this override for a real benchmark run: every job is expected to
+# fail adjudication with the faulting CPU named.
+services:
+  cpu-scheduler:
+    ports:
+      # Keep the base 8000:8000 mapping and additionally expose the fault
+      # stack on host port 8013 so a clean stack can run on 8000 at the
+      # same time.
+      - "8013:8000"
+    environment:
+      # Target the final logical CPU of each job's sorted --cpus list (the
+      # last-started per-CPU worker), then exit(7) 0.3 s after pinning.
+      BENCH_FAULT_CPU_INDEX: "last"
+      BENCH_FAULT_MODE: "early_exit"
+      BENCH_FAULT_DELAY_SECONDS: "0.3"
+      BENCH_FAULT_EXIT_CODE: "7"

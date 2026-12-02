@@ -1,0 +1,336 @@
+health: {"status":"ok","service":"cpu-whole-core-scheduler","version":"1.0.0","time":"2026-12-02T10:59:59+00:00","active_jobs":0,"queued_jobs":0,"eligible_whole_cores":6}
+
+$ curl -s http://127.0.0.1:8000/docs -> HTTP 200, bytes=891, swagger=True, local_bundle=True
+
+$ curl -s -X GET http://127.0.0.1:8000/openapi.json 
+HTTP 200
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "CPU 整核调度服务 / CPU Whole-Core Scheduler",
+    "description": "为 Linux 压测机提供内置 CPU 基准的提交与整核调度。\n\n**调度规则**\n- 作业提交 `duration_seconds`（运行秒数）与 `physical_cores`（所需物理核数）。\n- 一份作业只领取**同一个 NUMA 节点**上的空闲**整核**（同核的全部在线逻辑 CPU）。\n- 同核的在线逻辑 CPU 必须全部位于服务进程亲和掩码内，否则该核不可分配；请求数超过任一 NUMA 节点可凑整核数时，作业以 `failed` 返回拒绝原因。\n- 调度器先绑核并回读校验，成功后才打开启动闸门派发跑分。\n- 多 CPU 作业执行**全有或全无**的结果判定：分到的每个逻辑 CPU 都交回本次运算数、且对应 worker 均正常退出后才公布总成绩；任一 worker 异常退出、报错或未交回结果，作业即 `failed`，`failure_reason` 标出故障 CPU 与原因，ops/total 成绩留空，监督器会立即停止本作业其余 worker；全组进程退出回收后才归还整核。\n- 启动中可取消；取消受理后即使绑核就绪也不会开跑。\n- 取消 / 绑核失败后，等待子进程退出并回收才释放核；资源释放后调度器立即唤醒，其他有足够空核的作业照常启动。\n\n作业接口同时挂在 `/jobs...` 与 `/api/jobs...` 下，拓扑为 `/topology` 与 `/api/topology`。",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "健康检查",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Health Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/topology": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "查看 CPU/NUMA 拓扑、亲和掩码与各节点空闲整核",
+        "operationId": "topology_topology_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopologyOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "健康检查",
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Health Api Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/topology": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "查看 CPU/NUMA 拓扑、亲和掩码与各节点空闲整核",
+        "operationId": "topology_api_topology_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopologyOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "列出全部作业（最新在前）",
+        "operationId": "list_jobs_jobs_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JobOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Jobs Jobs Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "提交一个 CPU 基准作业",
+        "operationId": "create_job_jobs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+          
+
+OpenAPI description contains strict adjudication rule: True
+
+$ curl -s -X POST http://127.0.0.1:8000/jobs -H 'Content-Type: application/json' -d '{"duration_seconds": 2.0, "physical_cores": 2, "name": "normal-multicpu-after-worker-fix"}'
+HTTP 201
+{
+  "id": "083697eb6f14",
+  "name": "normal-multicpu-after-worker-fix",
+  "duration_seconds": 2.0,
+  "physical_cores": 2,
+  "state": "queued",
+  "cancel_requested": false,
+  "numa_node": null,
+  "allocated_cores": [],
+  "bound_cpus": [],
+  "pid": null,
+  "ops_per_second": null,
+  "total_operations": null,
+  "elapsed_seconds": null,
+  "failure_reason": null,
+  "created_at": "2026-12-02T10:59:59.295+00:00",
+  "started_at": null,
+  "finished_at": null,
+  "events": []
+}
+
+# polling GET /jobs/083697eb6f14 ...
+
+$ curl -s http://127.0.0.1:8000/jobs/083697eb6f14  (final)
+{
+  "id": "083697eb6f14",
+  "name": "normal-multicpu-after-worker-fix",
+  "state": "succeeded",
+  "physical_cores": 2,
+  "numa_node": 0,
+  "bound_cpus": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "pid": 763,
+  "ops_per_second": 25300.041,
+  "total_operations": 50641,
+  "elapsed_seconds": 2.001617,
+  "failure_reason": null,
+  "started_at": "2026-12-02T10:59:59.308+00:00",
+  "finished_at": "2026-12-02T11:00:01.418+00:00"
+}
+
+worker_result_adjudicated event:
+{
+  "expected_cpus": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "received_cpus": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "per_cpu": [
+    {
+      "cpu": 0,
+      "operations": 12892,
+      "exitcode": 0
+    },
+    {
+      "cpu": 1,
+      "operations": 12471,
+      "exitcode": 0
+    },
+    {
+      "cpu": 2,
+      "operations": 12524,
+      "exitcode": 0
+    },
+    {
+      "cpu": 3,
+      "operations": 12754,
+      "exitcode": 0
+    }
+  ],
+  "all_workers_exited_zero": true
+}
+
+event chain: ['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'worker_result_adjudicated', 'benchmark_finished', 'terminal', 'child_reaped', 'process_group_reaped', 'cores_released']
+
+$ curl -s -X GET http://127.0.0.1:8000/api/topology 
+HTTP 200
+{
+  "online_cpus": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11
+  ],
+  "service_affinity_cpus": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11
+  ],
+  "eligible_whole_core_total": 6,
+  "nodes": [
+    {
+      "numa_node": 0,
+      "physical_cores": 6,
+      "eligible_whole_cores": 6,
+      "free_whole_cores": 6,
+      "cores": [
+        {
+          "numa_node": 0,
+          "package_id": 0,
+          "core_id": 0,
+          "logical_cpus": [
+            0,
+            1
+          ]
+        },
+        {
+          "numa_node": 0,
+          "package_id": 0,
+          "core_id": 1,
+          "logical_cpus": [
+            2,
+            3
+          ]
+        },
+        {
+          "numa_node": 0,
+          "package_id": 0,
+          "core_id": 2,
+          "logical_cpus": [
+            4,
+            5
+          ]
+        },
+        {
+          "numa_node": 0,
+          "package_id": 0,
+          "core_id": 4,
+          "logical_cpus": [
+            6,
+            7
+          ]
+        },
+        {
+          "numa_node": 0,
+          "package_id": 0,
+          "core_id": 5,
+          "logical_cpus": [
+            8,
+            9
+          ]
+        },
+        {
+          "numa_node": 0,
+          "package_id": 0,
+          "core_id": 6,
+          "logical_cpus": [
+            10,
+            11
+          ]
+        }
+      ]
+    }
+  ],
+  "ineligible_cores": []
+}
+free whole cores per node: {0: 6} eligible total: 6

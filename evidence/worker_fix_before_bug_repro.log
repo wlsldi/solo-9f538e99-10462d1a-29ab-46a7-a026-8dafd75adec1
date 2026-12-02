@@ -1,0 +1,21 @@
+[  0.00s] pid=264 outer affinity verified=[0, 1, 2, 3]
+[  0.37s] SIGKILL cpu3 worker pid=269
+[  3.08s] bench_worker exited rc=0 (fault killed at t=0.37065715808421373)
+---- stderr tail ----
+
+---- stdout result summary ----
+{
+  "logical_cpus": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "cpu_count_used": 3,
+  "total_operations": 89976,
+  "ops_per_second": 29643.395,
+  "warnings": [
+    "cpu bench-cpu-3 produced no result (exit=-9)"
+  ]
+}
+BUG REPRODUCED: True -> partial counts published as the job score with rc=0
