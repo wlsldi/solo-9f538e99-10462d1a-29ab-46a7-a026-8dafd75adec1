@@ -1,0 +1,318 @@
+{
+  "base_url": "http://127.0.0.1:8011",
+  "elapsed_seconds": 8.064195156097412,
+  "passed": 62,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "GET /docs 返回 200 且为 Swagger 页面",
+      "ok": true,
+      "detail": "bytes=961"
+    },
+    {
+      "name": "OpenAPI 包含提交/查询/取消/拓扑路由（含 /api 别名）",
+      "ok": true,
+      "detail": "status=200, missing=[]"
+    },
+    {
+      "name": "/health 正常",
+      "ok": true,
+      "detail": "{\"status\": \"ok\", \"service\": \"cpu-whole-core-scheduler\", \"version\": \"1.0.0\", \"time\": \"2026-12-01T16:09:56+00:00\", \"active_jobs\": 0, \"queued_jobs\": 0, \"eligible_whole_cores\": 6}"
+    },
+    {
+      "name": "未知作业返回 404",
+      "ok": true,
+      "detail": "status=404"
+    },
+    {
+      "name": "并发提交返回 201",
+      "ok": true,
+      "detail": "status=201 body=7f403ca503d8"
+    },
+    {
+      "name": "并发提交返回 201",
+      "ok": true,
+      "detail": "status=201 body=4f4b0ebc5d62"
+    },
+    {
+      "name": "并发作业A(7f403ca503d8): 作业终态 succeeded",
+      "ok": true,
+      "detail": "state=succeeded reason=None"
+    },
+    {
+      "name": "并发作业A(7f403ca503d8): ops_per_second 为正数",
+      "ok": true,
+      "detail": "ops/s=12601.241, total=25831, elapsed=2.049877"
+    },
+    {
+      "name": "并发作业A(7f403ca503d8): 分配核数 == 请求 3",
+      "ok": true,
+      "detail": "allocated=3 requested=3"
+    },
+    {
+      "name": "并发作业A(7f403ca503d8): 核 (0, 0, 0) 上报逻辑CPU与拓扑兄弟线程一致",
+      "ok": true,
+      "detail": "reported=[0, 1] topo=[0, 1]"
+    },
+    {
+      "name": "并发作业A(7f403ca503d8): 核 (0, 0, 1) 上报逻辑CPU与拓扑兄弟线程一致",
+      "ok": true,
+      "detail": "reported=[2, 3] topo=[2, 3]"
+    },
+    {
+      "name": "并发作业A(7f403ca503d8): 核 (0, 0, 2) 上报逻辑CPU与拓扑兄弟线程一致",
+      "ok": true,
+      "detail": "reported=[4, 5] topo=[4, 5]"
+    },
+    {
+      "name": "并发作业A(7f403ca503d8): 只使用同一个 NUMA 节点",
+      "ok": true,
+      "detail": "nodes=[0]"
+    },
+    {
+      "name": "并发作业A(7f403ca503d8): bound_cpus 等于所分配整核的全部兄弟线程",
+      "ok": true,
+      "detail": "bound=[0, 1, 2, 3, 4, 5] expected=[0, 1, 2, 3, 4, 5]"
+    },
+    {
+      "name": "并发作业A(7f403ca503d8): 绑定 CPU 全部在线且在服务亲和掩码内",
+      "ok": true,
+      "detail": "bound=[0, 1, 2, 3, 4, 5]"
+    },
+    {
+      "name": "并发作业B(4f4b0ebc5d62): 作业终态 succeeded",
+      "ok": true,
+      "detail": "state=succeeded reason=None"
+    },
+    {
+      "name": "并发作业B(4f4b0ebc5d62): ops_per_second 为正数",
+      "ok": true,
+      "detail": "ops/s=12087.995, total=24680, elapsed=2.041695"
+    },
+    {
+      "name": "并发作业B(4f4b0ebc5d62): 分配核数 == 请求 3",
+      "ok": true,
+      "detail": "allocated=3 requested=3"
+    },
+    {
+      "name": "并发作业B(4f4b0ebc5d62): 核 (0, 0, 4) 上报逻辑CPU与拓扑兄弟线程一致",
+      "ok": true,
+      "detail": "reported=[6, 7] topo=[6, 7]"
+    },
+    {
+      "name": "并发作业B(4f4b0ebc5d62): 核 (0, 0, 5) 上报逻辑CPU与拓扑兄弟线程一致",
+      "ok": true,
+      "detail": "reported=[8, 9] topo=[8, 9]"
+    },
+    {
+      "name": "并发作业B(4f4b0ebc5d62): 核 (0, 0, 6) 上报逻辑CPU与拓扑兄弟线程一致",
+      "ok": true,
+      "detail": "reported=[10, 11] topo=[10, 11]"
+    },
+    {
+      "name": "并发作业B(4f4b0ebc5d62): 只使用同一个 NUMA 节点",
+      "ok": true,
+      "detail": "nodes=[0]"
+    },
+    {
+      "name": "并发作业B(4f4b0ebc5d62): bound_cpus 等于所分配整核的全部兄弟线程",
+      "ok": true,
+      "detail": "bound=[6, 7, 8, 9, 10, 11] expected=[6, 7, 8, 9, 10, 11]"
+    },
+    {
+      "name": "并发作业B(4f4b0ebc5d62): 绑定 CPU 全部在线且在服务亲和掩码内",
+      "ok": true,
+      "detail": "bound=[6, 7, 8, 9, 10, 11]"
+    },
+    {
+      "name": "并发两作业绑定的逻辑 CPU 集合互不相交",
+      "ok": true,
+      "detail": "A=[0, 1, 2, 3, 4, 5] B=[6, 7, 8, 9, 10, 11]"
+    },
+    {
+      "name": "并发两作业占用的物理整核互不相交",
+      "ok": true,
+      "detail": "A_cores=[(0, 0, 0), (0, 0, 1), (0, 0, 2)] B_cores=[(0, 0, 4), (0, 0, 5), (0, 0, 6)]"
+    },
+    {
+      "name": "两作业合计占用不超过可分配整核数",
+      "ok": true,
+      "detail": "used=6 E=6"
+    },
+    {
+      "name": "提交占满整节点的 Q1 返回 201",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Q1 已分配全部 E 个整核",
+      "ok": true,
+      "detail": "allocated=6 E=6"
+    },
+    {
+      "name": "提交 Q2 返回 201",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "Q1 正常 succeeded",
+      "ok": true,
+      "detail": "state=succeeded reason=None"
+    },
+    {
+      "name": "Q1 先回收子进程再释放核（事件顺序 child_reaped < cores_released）",
+      "ok": true,
+      "detail": "reaped=1796141400.8161674 released=1796141400.8162138"
+    },
+    {
+      "name": "Q2 曾处于 queued 等待",
+      "ok": true,
+      "detail": "采样到 queued 状态"
+    },
+    {
+      "name": "Q2 在 Q1 释放核后启动并 succeeded",
+      "ok": true,
+      "detail": "state=succeeded reason=None"
+    },
+    {
+      "name": "Q2 分配时刻不早于 Q1 释放时刻（核未提前腾退）",
+      "ok": true,
+      "detail": "Q2_allocated=1796141400.816287 Q1_released=1796141400.8162138"
+    },
+    {
+      "name": "Q2 绑定 1 个整核且 ops>0",
+      "ok": true,
+      "detail": "cores=1 ops/s=22747.179"
+    },
+    {
+      "name": "全部作业结束后空闲整核恢复为 E",
+      "ok": true,
+      "detail": "free=6 E=6"
+    },
+    {
+      "name": "提交 7 核请求返回 201（作业级失败而非 422）",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "超额作业终态为 failed",
+      "ok": true,
+      "detail": "state=failed"
+    },
+    {
+      "name": "失败原因说明无法在同一 NUMA 节点凑齐整核/掩码限制",
+      "ok": true,
+      "detail": "请求 7 个物理整核，但各 NUMA 节点在服务进程亲和掩码内可凑出的整核数为 {0: 6}；没有任何同一 NUMA 节点能提供 7 个全部满足『同核在线逻辑CPU均在掩码内』的整核"
+    },
+    {
+      "name": "被拒作业未绑定任何 CPU",
+      "ok": true,
+      "detail": "bound=[]"
+    },
+    {
+      "name": "cancel#1: 提交返回 201",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "cancel#1: 取消接口受理 (HTTP 200, cancel_accepted=true)",
+      "ok": true,
+      "detail": "status=200 resp={'cancel_accepted': True, 'message': '取消已受理；将在安全检查点停止派发并终止子进程，回收后释放整核', 'job': {'id': 'f2f501156640', 'name': 'cancel-race-0', 'duration_seconds': 30.0, 'physical_cores': 1, 'state': 'running', 'cancel_requested': True, "
+    },
+    {
+      "name": "cancel#1: 重复取消幂等返回 200",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cancel#1: 作业终态 cancelled",
+      "ok": true,
+      "detail": "state=cancelled events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'cancel_requested', 'cancel_during_run', 'child_reaped', 'cores_released', 'terminal']"
+    },
+    {
+      "name": "cancel#1: 取消后未派发跑分（无 benchmark_finished/开闸）",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'cancel_requested', 'cancel_during_run', 'child_reaped', 'cores_released', 'terminal']"
+    },
+    {
+      "name": "cancel#1: 事件链包含 cancel_requested、child_reaped、cores_released",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'cancel_requested', 'cancel_during_run', 'child_reaped', 'cores_released', 'terminal']"
+    },
+    {
+      "name": "cancel#1: 先回收子进程再释放核",
+      "ok": true,
+      "detail": "reaped=1796141401.9468668 released=1796141401.9469774"
+    },
+    {
+      "name": "cancel#1: 取消回收后空闲整核恢复为 E=6",
+      "ok": true,
+      "detail": "free=6"
+    },
+    {
+      "name": "cancel#1: 取消后探针作业提交 201",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "cancel#1: 探针作业 succeeded 且 ops>0（腾核可用）",
+      "ok": true,
+      "detail": "state=succeeded ops/s=23607.505 reason=None cpus=[0, 1]"
+    },
+    {
+      "name": "cancel#2: 提交返回 201",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "cancel#2: 取消接口受理 (HTTP 200, cancel_accepted=true)",
+      "ok": true,
+      "detail": "status=200 resp={'cancel_accepted': True, 'message': '取消已受理；将在安全检查点停止派发并终止子进程，回收后释放整核', 'job': {'id': 'a8c721f4b40e', 'name': 'cancel-race-1', 'duration_seconds': 30.0, 'physical_cores': 1, 'state': 'running', 'cancel_requested': True, "
+    },
+    {
+      "name": "cancel#2: 重复取消幂等返回 200",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "cancel#2: 作业终态 cancelled",
+      "ok": true,
+      "detail": "state=cancelled events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'cancel_requested', 'cancel_during_run', 'child_reaped', 'cores_released', 'terminal']"
+    },
+    {
+      "name": "cancel#2: 取消后未派发跑分（无 benchmark_finished/开闸）",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'cancel_requested', 'cancel_during_run', 'child_reaped', 'cores_released', 'terminal']"
+    },
+    {
+      "name": "cancel#2: 事件链包含 cancel_requested、child_reaped、cores_released",
+      "ok": true,
+      "detail": "events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'cancel_requested', 'cancel_during_run', 'child_reaped', 'cores_released', 'terminal']"
+    },
+    {
+      "name": "cancel#2: 先回收子进程再释放核",
+      "ok": true,
+      "detail": "reaped=1796141403.102889 released=1796141403.103003"
+    },
+    {
+      "name": "cancel#2: 取消回收后空闲整核恢复为 E=6",
+      "ok": true,
+      "detail": "free=6"
+    },
+    {
+      "name": "cancel#2: 取消后探针作业提交 201",
+      "ok": true,
+      "detail": "status=201"
+    },
+    {
+      "name": "cancel#2: 探针作业 succeeded 且 ops>0（腾核可用）",
+      "ok": true,
+      "detail": "state=succeeded ops/s=24892.478 reason=None cpus=[0, 1]"
+    },
+    {
+      "name": "系统中无残留 app.bench_worker 子进程",
+      "ok": true,
+      "detail": "leftovers=[]"
+    }
+  ]
+}

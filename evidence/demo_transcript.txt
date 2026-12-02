@@ -1,0 +1,66 @@
+# 1) GET /health
+{
+  "status": "ok",
+  "service": "cpu-whole-core-scheduler",
+  "version": "1.0.0",
+  "time": "2026-12-01T16:16:58+00:00",
+  "active_jobs": 0,
+  "queued_jobs": 0,
+  "eligible_whole_cores": 6
+}
+
+# 2) POST /api/jobs  (canonical fields)
+HTTP 201
+{
+  "id": "cb54d27cc33b",
+  "state": "queued",
+  "duration_seconds": 2.0,
+  "physical_cores": 2
+}
+
+# 3) GET /api/jobs/cb54d27cc33b (terminal)
+{
+  "id": "cb54d27cc33b",
+  "state": "succeeded",
+  "numa_node": 0,
+  "allocated_cores": [
+    {
+      "numa_node": 0,
+      "package_id": 0,
+      "core_id": 0,
+      "logical_cpus": [
+        0,
+        1
+      ]
+    },
+    {
+      "numa_node": 0,
+      "package_id": 0,
+      "core_id": 1,
+      "logical_cpus": [
+        2,
+        3
+      ]
+    }
+  ],
+  "bound_cpus": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "pid": 816,
+  "ops_per_second": 25500.338,
+  "total_operations": 51191,
+  "elapsed_seconds": 2.007464,
+  "failure_reason": null
+}
+
+# 4) alias body {"duration":1,"cores":1} accepted?
+HTTP 201 -> id f68daf04c807 duration_seconds 1.0 physical_cores 1 name alias-demo
+alias job final: succeeded ops/s= 23102.036 bound= [0, 1]
+
+# 5) cancel a 30s job during startup
+cancel HTTP 200 cancel_accepted= True message= 取消已受理；将在安全检查点停止派发并终止子进程，回收后释放整核
+cancelled job state: cancelled | events: ['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'cancel_requested', 'cancel_before_gate', 'child_reaped', 'cores_released', 'terminal']
+topology free whole cores per node: {0: 6} eligible total: 6

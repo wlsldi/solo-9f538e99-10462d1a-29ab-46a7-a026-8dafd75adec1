@@ -1,0 +1,45 @@
+# CPU 整核调度服务 —— Docker Compose 启动文件
+#
+#   docker compose up --build -d
+#   打开 http://localhost:8000/docs 即可在 Swagger UI 中试跑
+#   docker compose logs -f
+#   docker compose down
+#
+# 说明：
+# - 容器默认可以看到宿主机全部在线 CPU，服务进程亲和掩码即宿主机 CPU 集合，
+#   调度器据此识别“同核全部兄弟线程都在掩码内”的可分配整核。
+# - 若要在容器层面限制可调度核（例如只放行若干完整物理核），可在本服务下
+#   增加 cpuset（或用 `docker run --cpuset-cpus=...`），调度器会自动把
+#   凑不齐整核的物理核标记为不可分配，请求超限的作业会收到 failed 原因。
+services:
+  cpu-scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: cpu-core-scheduler:1.0.0
+    container_name: cpu-core-scheduler
+    restart: unless-stopped
+    init: true
+    ports:
+      - "8000:8000"
+    stop_grace_period: 20s
+    environment:
+      # 启动闸门延迟默认 0；自测竞态时可用 JOB_STARTUP_GATE_DELAY_MS=250
+      # 制造“绑核就绪后、开闸前”的取消窗口。
+      JOB_STARTUP_GATE_DELAY_MS: "0"
+      JOB_CANCEL_GRACE_SECONDS: "5"
+      JOB_MAX_RECORDS: "1000"
+      TZ: UTC
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; r=urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2); sys.exit(0 if r.status==200 else 1)"
+      interval: 5s
+      timeout: 3s
+      start_period: 8s
+      retries: 12
+    # 只读根文件系统不可行性评估：服务与 worker 只写内存/管道，不写磁盘；
+    # 但 Python 可能需要写 __pycache__（已设 PYTHONDONTWRITEBYTECODE=1）。
+    # 保持默认可写层以避免 /tmp 或 multiprocessing 相关边界问题。

@@ -1,0 +1,13 @@
+# Python
+.venv/
+venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Runtime / scratch logs at repo root (raw evidence lives in evidence/)
+/selftest_output*.log
+*.tmp

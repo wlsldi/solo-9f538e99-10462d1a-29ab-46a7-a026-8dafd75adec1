@@ -1,0 +1,100 @@
+Self-test against http://127.0.0.1:8011  (python 3.11.2)
+health: {"status": "ok", "service": "cpu-whole-core-scheduler", "version": "1.0.0", "time": "2026-12-01T16:09:56+00:00", "active_jobs": 0, "queued_jobs": 0, "eligible_whole_cores": 6}
+[PASS] GET /docs 返回 200 且为 Swagger 页面 — bytes=961
+
+== 0. OpenAPI / 健康检查 / 404 ==
+[PASS] OpenAPI 包含提交/查询/取消/拓扑路由（含 /api 别名） — status=200, missing=[]
+[PASS] /health 正常 — {"status": "ok", "service": "cpu-whole-core-scheduler", "version": "1.0.0", "time": "2026-12-01T16:09:56+00:00", "active_jobs": 0, "queued_jobs": 0, "eligible_whole_cores": 6}
+[PASS] 未知作业返回 404 — status=404
+topology: online=12 cpus affinity=12 cpus eligible_total=6 per_node={0: 6}
+  NUMA0: 6 cores, 6 eligible, 6 free
+    - pkg0 core0 logical_cpus=[0,1] allocatable
+    - pkg0 core1 logical_cpus=[2,3] allocatable
+    - pkg0 core2 logical_cpus=[4,5] allocatable
+    - pkg0 core4 logical_cpus=[6,7] allocatable
+    - pkg0 core5 logical_cpus=[8,9] allocatable
+    - pkg0 core6 logical_cpus=[10,11] allocatable
+
+== 1. 并发分核（两个作业同时跑，各领整核） ==
+topology: eligible whole cores per node={0: 6}; concurrent jobs request 3 core(s) each
+[PASS] 并发提交返回 201 — status=201 body=7f403ca503d8
+[PASS] 并发提交返回 201 — status=201 body=4f4b0ebc5d62
+[PASS] 并发作业A(7f403ca503d8): 作业终态 succeeded — state=succeeded reason=None
+[PASS] 并发作业A(7f403ca503d8): ops_per_second 为正数 — ops/s=12601.241, total=25831, elapsed=2.049877
+[PASS] 并发作业A(7f403ca503d8): 分配核数 == 请求 3 — allocated=3 requested=3
+[PASS] 并发作业A(7f403ca503d8): 核 (0, 0, 0) 上报逻辑CPU与拓扑兄弟线程一致 — reported=[0, 1] topo=[0, 1]
+[PASS] 并发作业A(7f403ca503d8): 核 (0, 0, 1) 上报逻辑CPU与拓扑兄弟线程一致 — reported=[2, 3] topo=[2, 3]
+[PASS] 并发作业A(7f403ca503d8): 核 (0, 0, 2) 上报逻辑CPU与拓扑兄弟线程一致 — reported=[4, 5] topo=[4, 5]
+[PASS] 并发作业A(7f403ca503d8): 只使用同一个 NUMA 节点 — nodes=[0]
+[PASS] 并发作业A(7f403ca503d8): bound_cpus 等于所分配整核的全部兄弟线程 — bound=[0, 1, 2, 3, 4, 5] expected=[0, 1, 2, 3, 4, 5]
+[PASS] 并发作业A(7f403ca503d8): 绑定 CPU 全部在线且在服务亲和掩码内 — bound=[0, 1, 2, 3, 4, 5]
+[PASS] 并发作业B(4f4b0ebc5d62): 作业终态 succeeded — state=succeeded reason=None
+[PASS] 并发作业B(4f4b0ebc5d62): ops_per_second 为正数 — ops/s=12087.995, total=24680, elapsed=2.041695
+[PASS] 并发作业B(4f4b0ebc5d62): 分配核数 == 请求 3 — allocated=3 requested=3
+[PASS] 并发作业B(4f4b0ebc5d62): 核 (0, 0, 4) 上报逻辑CPU与拓扑兄弟线程一致 — reported=[6, 7] topo=[6, 7]
+[PASS] 并发作业B(4f4b0ebc5d62): 核 (0, 0, 5) 上报逻辑CPU与拓扑兄弟线程一致 — reported=[8, 9] topo=[8, 9]
+[PASS] 并发作业B(4f4b0ebc5d62): 核 (0, 0, 6) 上报逻辑CPU与拓扑兄弟线程一致 — reported=[10, 11] topo=[10, 11]
+[PASS] 并发作业B(4f4b0ebc5d62): 只使用同一个 NUMA 节点 — nodes=[0]
+[PASS] 并发作业B(4f4b0ebc5d62): bound_cpus 等于所分配整核的全部兄弟线程 — bound=[6, 7, 8, 9, 10, 11] expected=[6, 7, 8, 9, 10, 11]
+[PASS] 并发作业B(4f4b0ebc5d62): 绑定 CPU 全部在线且在服务亲和掩码内 — bound=[6, 7, 8, 9, 10, 11]
+[PASS] 并发两作业绑定的逻辑 CPU 集合互不相交 — A=[0, 1, 2, 3, 4, 5] B=[6, 7, 8, 9, 10, 11]
+[PASS] 并发两作业占用的物理整核互不相交 — A_cores=[(0, 0, 0), (0, 0, 1), (0, 0, 2)] B_cores=[(0, 0, 4), (0, 0, 5), (0, 0, 6)]
+[PASS] 两作业合计占用不超过可分配整核数 — used=6 E=6
+  >> A ops/s=12601.241 total=25831 cpus=[0, 1, 2, 3, 4, 5]
+  >> B ops/s=12087.995 total=24680 cpus=[6, 7, 8, 9, 10, 11]
+
+== 2. 超售排队与释放后启动 ==
+[PASS] 提交占满整节点的 Q1 返回 201 — status=201
+[PASS] Q1 已分配全部 E 个整核 — allocated=6 E=6
+[PASS] 提交 Q2 返回 201 — status=201
+[PASS] Q1 正常 succeeded — state=succeeded reason=None
+[PASS] Q1 先回收子进程再释放核（事件顺序 child_reaped < cores_released） — reaped=1796141400.8161674 released=1796141400.8162138
+[PASS] Q2 曾处于 queued 等待 — 采样到 queued 状态
+[PASS] Q2 在 Q1 释放核后启动并 succeeded — state=succeeded reason=None
+[PASS] Q2 分配时刻不早于 Q1 释放时刻（核未提前腾退） — Q2_allocated=1796141400.816287 Q1_released=1796141400.8162138
+[PASS] Q2 绑定 1 个整核且 ops>0 — cores=1 ops/s=22747.179
+  >> Q1 cpus=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] ops/s=24708.664
+  >> Q2 cpus=[0, 1] ops/s=22747.179
+[PASS] 全部作业结束后空闲整核恢复为 E — free=6 E=6
+
+== 3. 凑不齐整核 -> 拒绝派工并给出原因 ==
+[PASS] 提交 7 核请求返回 201（作业级失败而非 422） — status=201
+[PASS] 超额作业终态为 failed — state=failed
+[PASS] 失败原因说明无法在同一 NUMA 节点凑齐整核/掩码限制 — 请求 7 个物理整核，但各 NUMA 节点在服务进程亲和掩码内可凑出的整核数为 {0: 6}；没有任何同一 NUMA 节点能提供 7 个全部满足『同核在线逻辑CPU均在掩码内』的整核
+[PASS] 被拒作业未绑定任何 CPU — bound=[]
+  >> failure_reason: 请求 7 个物理整核，但各 NUMA 节点在服务进程亲和掩码内可凑出的整核数为 {0: 6}；没有任何同一 NUMA 节点能提供 7 个全部满足『同核在线逻辑CPU均在掩码内』的整核
+
+== 4. 启动中取消竞态（2 轮）+ 腾核复用 ==
+[PASS] cancel#1: 提交返回 201 — status=201
+[PASS] cancel#1: 取消接口受理 (HTTP 200, cancel_accepted=true) — status=200 resp={'cancel_accepted': True, 'message': '取消已受理；将在安全检查点停止派发并终止子进程，回收后释放整核', 'job': {'id': 'f2f501156640', 'name': 'cancel-race-0', 'duration_seconds': 30.0, 'physical_cores': 1, 'state': 'running', 'cancel_requested': True, 
+[PASS] cancel#1: 重复取消幂等返回 200
+[PASS] cancel#1: 作业终态 cancelled — state=cancelled events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'cancel_requested', 'cancel_during_run', 'child_reaped', 'cores_released', 'terminal']
+[PASS] cancel#1: 取消后未派发跑分（无 benchmark_finished/开闸） — events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'cancel_requested', 'cancel_during_run', 'child_reaped', 'cores_released', 'terminal']
+[PASS] cancel#1: 事件链包含 cancel_requested、child_reaped、cores_released — events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'cancel_requested', 'cancel_during_run', 'child_reaped', 'cores_released', 'terminal']
+[PASS] cancel#1: 先回收子进程再释放核 — reaped=1796141401.9468668 released=1796141401.9469774
+  >> cancel#1 pre_cancel_state=starting gate_race_won=False events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'cancel_requested', 'cancel_during_run', 'child_reaped', 'cores_released', 'terminal']
+     reason: 作业运行中被取消，基准进程组将被终止并回收
+[PASS] cancel#1: 取消回收后空闲整核恢复为 E=6 — free=6
+[PASS] cancel#1: 取消后探针作业提交 201 — status=201
+[PASS] cancel#1: 探针作业 succeeded 且 ops>0（腾核可用） — state=succeeded ops/s=23607.505 reason=None cpus=[0, 1]
+  >> cancel#1 probe cpus=[0, 1] ops/s=23607.505
+[PASS] cancel#2: 提交返回 201 — status=201
+[PASS] cancel#2: 取消接口受理 (HTTP 200, cancel_accepted=true) — status=200 resp={'cancel_accepted': True, 'message': '取消已受理；将在安全检查点停止派发并终止子进程，回收后释放整核', 'job': {'id': 'a8c721f4b40e', 'name': 'cancel-race-1', 'duration_seconds': 30.0, 'physical_cores': 1, 'state': 'running', 'cancel_requested': True, 
+[PASS] cancel#2: 重复取消幂等返回 200
+[PASS] cancel#2: 作业终态 cancelled — state=cancelled events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'cancel_requested', 'cancel_during_run', 'child_reaped', 'cores_released', 'terminal']
+[PASS] cancel#2: 取消后未派发跑分（无 benchmark_finished/开闸） — events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'cancel_requested', 'cancel_during_run', 'child_reaped', 'cores_released', 'terminal']
+[PASS] cancel#2: 事件链包含 cancel_requested、child_reaped、cores_released — events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'cancel_requested', 'cancel_during_run', 'child_reaped', 'cores_released', 'terminal']
+[PASS] cancel#2: 先回收子进程再释放核 — reaped=1796141403.102889 released=1796141403.103003
+  >> cancel#2 pre_cancel_state=starting gate_race_won=False events=['accepted', 'cores_allocated', 'child_spawning', 'child_spawned', 'affinity_bound', 'start_gate_opened', 'benchmark_running', 'cancel_requested', 'cancel_during_run', 'child_reaped', 'cores_released', 'terminal']
+     reason: 作业运行中被取消，基准进程组将被终止并回收
+[PASS] cancel#2: 取消回收后空闲整核恢复为 E=6 — free=6
+[PASS] cancel#2: 取消后探针作业提交 201 — status=201
+[PASS] cancel#2: 探针作业 succeeded 且 ops>0（腾核可用） — state=succeeded ops/s=24892.478 reason=None cpus=[0, 1]
+  >> cancel#2 probe cpus=[0, 1] ops/s=24892.478
+[PASS] 系统中无残留 app.bench_worker 子进程 — leftovers=[]
+
+== 4b. 启动闸门竞态确定性证据: 0/2 轮在开闸前取消 ==
+
+====================================================================
+SELF-TEST SUMMARY: 62 passed, 0 failed, elapsed 8.1s
+report written to /tmp/selftest_report_8011_fixed.json
